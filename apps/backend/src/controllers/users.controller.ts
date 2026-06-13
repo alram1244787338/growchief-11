@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Post, Query, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Param,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
 import type {
   Organization,
   Subscription,
@@ -96,7 +105,15 @@ export class UsersController {
   }
 
   @Get('/all-users')
-  async getAllUsers(@Query() query: { search: string }) {
+  async getAllUsers(
+    @Query() query: { search: string },
+    @GetUserFromRequest() user: User,
+  ) {
+    // Only super admins can search across all users to prevent
+    // cross-organization data leakage.
+    if (!user.isSuperAdmin) {
+      throw new ForbiddenException('Only super admins can search all users');
+    }
     return this._userService.getAllUsers(query.search);
   }
 }

@@ -177,11 +177,24 @@ export class BotsService {
   }
 
   async assignProxy(id: string, organizationId: string, proxyId: string) {
+    // Validate that the proxy belongs to the same organization before assignment
+    // to prevent cross-organization proxy assignment.
+    const proxy = await this._proxiesService.getProxyById(
+      proxyId,
+      organizationId,
+    );
+    if (!proxy) {
+      return { error: 'Proxy not found or does not belong to this organization' };
+    }
     return this._botsRepository.assignProxy(id, organizationId, proxyId);
   }
 
   async removeProxy(id: string, organizationId: string) {
     return this._botsRepository.removeProxy(id, organizationId);
+  }
+
+  async verifyGroupBelongsToOrg(groupId: string, organizationId: string) {
+    return this._botsRepository.getBotGroupById(groupId, organizationId);
   }
 
   async getBotGroupsCount(organizationId: string) {
