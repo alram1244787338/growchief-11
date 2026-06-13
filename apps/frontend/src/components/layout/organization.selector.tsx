@@ -4,8 +4,9 @@ import type { FC } from "react";
 import { useCallback } from "react";
 import clsx from "clsx";
 import { useFetch } from "@growchief/frontend/utils/use.fetch.tsx";
-import { useUser } from "@growchief/frontend/utils/store.ts";
+import { useBearStore, useUser } from "@growchief/frontend/utils/store.ts";
 import { useOrganizationRequest } from "@growchief/frontend/requests/organization.request.ts";
+import { mutate as globalMutate } from "swr";
 export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
   asOpenSelect,
 }) => {
@@ -16,6 +17,11 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
 
   const changeOrg = useCallback(
     (org: { companyName: string; id: string }) => async () => {
+      // Close all open modals before switching organization to prevent
+      // submitting stale data (e.g. invite member, assign proxy, move account)
+      // that was prepared for the previous organization.
+      useBearStore.getState().closeAllModals();
+
       await fetch("/organizations/change", {
         method: "POST",
         body: JSON.stringify({
@@ -23,7 +29,14 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
         }),
       });
 
+      // Revalidate user data (which contains the current org).
+      // SWR keys are org-scoped so changing the org.id automatically
+      // fetches fresh data for the new organization.
       user?.mutate();
+
+      // Force revalidation of all SWR caches so any key that didn't
+      // change (e.g. user-level data) also refreshes.
+      globalMutate();
     },
     [],
   );

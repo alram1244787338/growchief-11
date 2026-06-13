@@ -2,7 +2,9 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
+  NotFoundException,
   Param,
   Post,
   Put,
@@ -37,7 +39,15 @@ export class BotsController {
     @Body() body: { proxyId: string },
     @GetOrganizationFromRequest() organization: Organization,
   ) {
-    return this._botsService.assignProxy(id, organization.id, body.proxyId);
+    const result = await this._botsService.assignProxy(
+      id,
+      organization.id,
+      body.proxyId,
+    );
+    if (result && typeof result === 'object' && 'error' in result) {
+      throw new ForbiddenException(result.error);
+    }
+    return result;
   }
 
   @Get('/platforms')
@@ -105,7 +115,11 @@ export class BotsController {
     @Param('id') id: string,
     @GetOrganizationFromRequest() organization: Organization,
   ) {
-    return this._botsService.getBot(id, organization.id);
+    const bot = await this._botsService.getBot(id, organization.id);
+    if (!bot) {
+      throw new NotFoundException('Bot not found in this organization');
+    }
+    return bot;
   }
 
   @Delete('/:id')
@@ -136,6 +150,16 @@ export class BotsController {
     @Body() body: { groupId: string },
     @GetOrganizationFromRequest() organization: Organization,
   ) {
+    // Validate that the target group belongs to the same organization
+    const group = await this._botsService.verifyGroupBelongsToOrg(
+      body.groupId,
+      organization.id,
+    );
+    if (!group) {
+      throw new NotFoundException(
+        'Target group not found or does not belong to this organization',
+      );
+    }
     return this._botsService.moveBotToGroup(id, organization.id, body.groupId);
   }
 

@@ -1,4 +1,11 @@
-import { Body, Controller, Get, Post, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Post,
+  Res,
+} from '@nestjs/common';
 import type { Response } from 'express';
 import type { Organization, User } from '@prisma/client';
 import { UsersService } from '@growchief/shared-backend/database/users/users.service';
@@ -22,10 +29,21 @@ export class OrganizationsController {
   }
 
   @Post('/change')
-  changeOrg(
+  async changeOrg(
     @Body('id') id: string,
+    @GetUserFromRequest() user: User,
     @Res({ passthrough: true }) response: Response,
   ) {
+    // Verify the user actually belongs to the target organization
+    // to prevent switching to an org the user has no membership in.
+    const userOrgs = await this._userService.getOrganizationsList(user.id);
+    const belongs = userOrgs.some((org: { id: string }) => org.id === id);
+    if (!belongs) {
+      throw new ForbiddenException(
+        'You do not belong to the target organization',
+      );
+    }
+
     response.cookie('showorg', id, {
       domain: getUrlFromDomain(process.env.FRONTEND_URL!),
       secure: true,

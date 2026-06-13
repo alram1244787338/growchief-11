@@ -1,4 +1,13 @@
-import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+} from '@nestjs/common';
 import { GetOrganizationFromRequest } from '@growchief/backend/services/auth/org.from.request';
 import type { Organization } from '@prisma/client';
 import { ProxiesService } from '@growchief/shared-backend/database/proxies/proxies.service';
@@ -95,7 +104,7 @@ export class ProxiesController {
     const proxy = await this._proxiesService.getProxyById(id, organization.id);
 
     if (!proxy) {
-      return null;
+      throw new NotFoundException('Proxy not found in this organization');
     }
 
     // Remove sensitive data before sending to frontend
@@ -118,11 +127,13 @@ export class ProxiesController {
     const proxy = await this._proxiesService.getProxyById(id, organization.id);
 
     if (!proxy) {
-      return { error: 'Proxy not found' };
+      throw new NotFoundException('Proxy not found in this organization');
     }
 
     if (proxy.provider !== 'custom') {
-      return { error: 'This endpoint is only for custom proxies' };
+      throw new BadRequestException(
+        'This endpoint is only for custom proxies',
+      );
     }
 
     await this._proxiesService.deleteProxy(organization.id, proxy.ip);

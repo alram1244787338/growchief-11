@@ -4,6 +4,7 @@ import { useFetch } from "@growchief/frontend/utils/use.fetch.tsx";
 import type { WorkflowNodes, Workflows } from "@prisma/client";
 import type { ToolParams } from "@growchief/shared-both/utils/tool.decorator.ts";
 import { makeId } from "@growchief/shared-both/utils/make.id.ts";
+import { useUser } from "@growchief/frontend/utils/store.ts";
 
 export interface Tools {
   name: string;
@@ -35,23 +36,27 @@ export const useTools = () => {
 
 export const useWorkflows = () => {
   const fetch = useFetch();
+  const user = useUser();
+  const orgId = user?.org?.id ?? "";
 
   const fetcher = useCallback(async () => {
     return (await fetch("/workflows")).json() as Promise<Workflows[]>;
   }, [fetch]);
 
-  return useSWR<Workflows[]>("workflows", fetcher);
+  return useSWR<Workflows[]>(`workflows-${orgId}`, fetcher);
 };
 
 export const useRunningWorkflows = (workflowId: string | undefined) => {
   const fetch = useFetch();
+  const user = useUser();
+  const orgId = user?.org?.id ?? "";
 
   const fetcher = useCallback(async () => {
     if (!workflowId) return null;
     return (await fetch(`/workflows/${workflowId}/running-workflows`)).json() as Promise<{ total: number }>;
   }, [fetch, workflowId]);
 
-  const key = workflowId ? `running-workflows-${workflowId}` : null;
+  const key = workflowId ? `running-workflows-${orgId}-${workflowId}` : null;
 
   return useSWR<{ total: number } | null>(key, fetcher, {
     refreshInterval: 30000, // Refresh every 30 seconds

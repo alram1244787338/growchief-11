@@ -11,6 +11,7 @@
     "start": "dotenv -e ../../.env -- node ./dist/apps/backend/src/main.js",
     "start-pm2": "dotenv -e ../../.env -- xvfb-run -a node ./dist/apps/backend/src/main.js",
     "dev": "nodemon --config ./nodemon.json",
-    "pm2": "pm2 start pnpm --name backend -- start-pm2"
+    "pm2": "pm2 start pnpm --name backend -- start-pm2",
+    "test": "jest --config jest.config.js --passWithNoTests"
   }
 }

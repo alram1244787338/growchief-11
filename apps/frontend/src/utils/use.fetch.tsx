@@ -43,6 +43,13 @@ const fetchStatic = async (
     throw new Error("Payment required");
   }
 
+  // Emit a dedicated event for 403 Forbidden so that components can show
+  // a clear "not allowed" toast instead of silently failing.
+  // The response is still returned so callers can inspect the body.
+  if (load.status === 403) {
+    emitter.emit("event", { name: "forbidden", response: load });
+  }
+
   return load;
 };
 

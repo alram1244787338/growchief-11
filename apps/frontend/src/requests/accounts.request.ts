@@ -2,6 +2,7 @@ import { useFetch } from "@growchief/frontend/utils/use.fetch.tsx";
 import { useCallback } from "react";
 import useSWR from "swr";
 import type { Bot, BotGroup } from "@prisma/client";
+import { useUser } from "@growchief/frontend/utils/store.ts";
 
 export const useStatus = (id: string) => {
   const fetch = useFetch();
@@ -18,6 +19,8 @@ export const useStatus = (id: string) => {
 
 export const useAccountsRequest = () => {
   const fetch = useFetch();
+  const user = useUser();
+  const orgId = user?.org?.id ?? "";
 
   const groups = useCallback(async () => {
     return (await fetch("/bots/groups")).json();
@@ -33,6 +36,10 @@ export const useAccountsRequest = () => {
   const deleteBot = useCallback(
     async (botId: string) => {
       const res = await fetch(`/bots/${botId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message || "Failed to delete account");
+      }
       return res.json() as Promise<{ ok: true }>;
     },
     [fetch],
@@ -44,6 +51,10 @@ export const useAccountsRequest = () => {
         method: "PUT",
         body: JSON.stringify(data),
       });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message || "Failed to update working hours");
+      }
       return res.json() as Promise<{ ok: true }>;
     },
     [fetch],
@@ -55,6 +66,10 @@ export const useAccountsRequest = () => {
         method: "PUT",
         body: JSON.stringify({ groupId }),
       });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message || "Failed to move account");
+      }
       return res.json() as Promise<{ ok: true }>;
     },
     [fetch],
@@ -66,6 +81,10 @@ export const useAccountsRequest = () => {
         method: "PUT",
         body: JSON.stringify({ status }),
       });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message || "Failed to update status");
+      }
       return res.json() as Promise<{ ok: true }>;
     },
     [fetch],
@@ -77,6 +96,10 @@ export const useAccountsRequest = () => {
         method: "PUT",
         body: JSON.stringify({ proxyId }),
       });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message || "Failed to assign proxy");
+      }
       return res.json() as Promise<{ ok: true }>;
     },
     [fetch],
@@ -87,6 +110,10 @@ export const useAccountsRequest = () => {
       const res = await fetch(`/bots/${botId}/remove-proxy`, {
         method: "PUT",
       });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message || "Failed to remove proxy");
+      }
       return res.json() as Promise<{ ok: true }>;
     },
     [fetch],
@@ -98,11 +125,11 @@ export const useAccountsRequest = () => {
 
   return {
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    groups: () => useSWR<BotGroup[]>("accounts-groups", groups),
+    groups: () => useSWR<BotGroup[]>(`accounts-groups-${orgId}`, groups),
     canAddAccount,
     groupsBots: (groupId: string) =>
       // eslint-disable-next-line react-hooks/rules-of-hooks
-      useSWR<Bot[]>(`accounts-bots-${groupId}`, bots(groupId)),
+      useSWR<Bot[]>(`accounts-bots-${orgId}-${groupId}`, bots(groupId)),
     deleteBot,
     updateWorkingHours,
     moveBotToGroup,
@@ -114,13 +141,15 @@ export const useAccountsRequest = () => {
 
 export const useGroupsAndBots = () => {
   const fetch = useFetch();
+  const user = useUser();
+  const orgId = user?.org?.id ?? "";
 
   const groupBots = useCallback(async () => {
     return (await fetch("/bots/groups-bots")).json();
   }, []);
 
   return useSWR<Array<BotGroup & { bots: Bot[] }>>(
-    "accounts-groups-bots",
+    `accounts-groups-bots-${orgId}`,
     groupBots,
   );
 };

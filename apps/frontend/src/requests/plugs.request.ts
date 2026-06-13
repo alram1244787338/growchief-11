@@ -1,5 +1,6 @@
 import { useFetch } from "@growchief/frontend/utils/use.fetch.tsx";
 import useSWR from "swr";
+import { useUser } from "@growchief/frontend/utils/store.ts";
 
 export interface CreatePlugData {
   identifier: string;
@@ -23,13 +24,15 @@ export interface UserPlug {
 
 export const usePlugsRequest = () => {
   const fetch = useFetch();
+  const user = useUser();
+  const orgId = user?.org?.id ?? "";
 
   return {
     // Get plugs for a specific bot
     getBotPlugs: (botId: string) => {
       // eslint-disable-next-line react-hooks/rules-of-hooks
       return useSWR<UserPlug[]>(
-        botId ? `/plugs/bot/${botId}` : null,
+        botId ? `/plugs/bot/${orgId}/${botId}` : null,
         async () => {
           return (await fetch(`/plugs/bot/${botId}`)).json();
         },
