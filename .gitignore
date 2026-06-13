@@ -1,61 +1,37 @@
-# See http://help.github.com/ignore-files/ for more about ignoring files.
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+*.egg
+dist/
+build/
+.eggs/
+.venv/
+venv/
+env/
+*.whl
 
-# compiled output
-dist
-tmp
-/out-tsc
-.env
-# dependencies
-node_modules
+# Go
+vendor/
+go.sum
 
-# IDEs and editors
-/.idea
-.project
-.classpath
-.c9/
-*.launch
-.settings/
-*.sublime-workspace
-.vscode/*
+# Node / npm
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
 
-# IDE - VSCode
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
 
-# misc
-/.sass-cache
-/connect.lock
-/coverage
-/libpeerconnection.log
-npm-debug.log
-yarn-error.log
-testem.log
-/typings
-
-# System Files
+# OS
 .DS_Store
 Thumbs.db
-
-.nx/cache
-.nx/workspace-data
-
-# Next.js
-.next
-
-# Vim files
-**/*.swp
-**/*.swo
-
-# Temporary files
-*.orig
-*.~*~
-*.tsbuildinfo
-
-# ignore Secrets folder
-.secrets/
-libraries/plugins/src/plugins.ts
-i18n.cache
-.vite
