@@ -11,6 +11,7 @@ import { PlusIcon } from "@growchief/frontend/components/icons/plus.icon.tsx";
 import { DeleteIcon } from "@growchief/frontend/components/icons/delete.icon.tsx";
 import { CodeIcon } from "@growchief/frontend/components/icons/code.icon.tsx";
 import { ImportIcon } from "@growchief/frontend/components/icons/import.icon.tsx";
+import { CopyIcon } from "@growchief/frontend/components/icons/copy.icon.tsx";
 import { CloseIcon } from "@growchief/frontend/components/icons/close.icon.tsx";
 import { Button } from "@growchief/frontend/components/ui/button.tsx";
 import { useNavigate } from "react-router";
@@ -88,7 +89,8 @@ const WorkflowRow: FC<{
   onDelete: (workflowId: string) => Promise<void>;
   onToggleActive: (workflowId: string, active: boolean) => Promise<void>;
   onCancelJobs: (workflowId: string) => Promise<void>;
-}> = ({ workflow, onDelete, onToggleActive, onCancelJobs }) => {
+  onDuplicate: (workflowId: string) => Promise<void>;
+}> = ({ workflow, onDelete, onToggleActive, onCancelJobs, onDuplicate }) => {
   const navigate = useNavigate();
   const decisionModal = useDecisionModal();
   const modals = useModals();
@@ -168,6 +170,14 @@ const WorkflowRow: FC<{
     [workflow.id, workflow.name, decisionModal, onCancelJobs]
   );
 
+  const handleDuplicate = useCallback(
+    async (e: React.MouseEvent) => {
+      e.stopPropagation();
+      await onDuplicate(workflow.id);
+    },
+    [workflow.id, onDuplicate]
+  );
+
   return (
     <tr
       className="hover:bg-boxHover transition-all duration-200 border-b border-background cursor-pointer"
@@ -221,6 +231,14 @@ const WorkflowRow: FC<{
       </td>
       <td className="px-[20px] py-[16px]">
         <div className="flex items-center gap-[8px]">
+          <button
+            {...createToolTip("Duplicate workflow")}
+            onClick={handleDuplicate}
+            className="flex items-center justify-center w-[32px] h-[32px] rounded-[6px] hover:bg-btn-primary/20 transition-all duration-200 text-blue-400 hover:text-blue-300"
+            title={`Duplicate ${workflow.name}`}
+          >
+            <CopyIcon className="w-[16px] h-[16px]" />
+          </button>
           <button
             {...createToolTip("Import URL list")}
             onClick={handleImportURLList}
@@ -313,6 +331,23 @@ export const WorkflowsComponent: FC = () => {
     [workflowsRequest, mutate, toaster]
   );
 
+  const duplicateWorkflow = useCallback(
+    async (workflowId: string) => {
+      try {
+        const newWorkflow =
+          await workflowsRequest.duplicateWorkflow(workflowId);
+        await mutate();
+        toaster.show("Workflow duplicated successfully", "success");
+        // Navigate to the duplicated workflow for editing
+        navigate(`/workflows/${newWorkflow.id}`);
+      } catch (error) {
+        console.error("Failed to duplicate workflow:", error);
+        toaster.show("Failed to duplicate workflow", "warning");
+      }
+    },
+    [workflowsRequest, mutate, toaster, navigate]
+  );
+
   if (isLoading) {
     return null;
   }
@@ -362,6 +397,7 @@ export const WorkflowsComponent: FC = () => {
                 onDelete={deleteWorkflow}
                 onToggleActive={toggleWorkflowActive}
                 onCancelJobs={cancelJobs}
+                onDuplicate={duplicateWorkflow}
               />
             ))}
           </tbody>

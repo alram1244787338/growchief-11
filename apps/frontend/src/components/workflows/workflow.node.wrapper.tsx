@@ -35,6 +35,7 @@ import {
   nodesMapping,
 } from "@growchief/frontend/components/workflows/nodes/nodes.mapping.tsx";
 import { useHighOrderNode } from "@growchief/frontend/components/workflows/nodes/high.order.node.tsx";
+import { refs } from "@growchief/frontend/components/workflows/nodes/high.order.node.tsx";
 import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
 
@@ -52,11 +53,26 @@ export const Menu: FC<{ handleClickOutside: () => void }> = ({
   const addNode = useCallback((type: string, data?: any) => {
     const edgesList = getEdges().filter((f) => f.source === node?.id);
     const newNodeId = uuidv4();
+
+    // Provide sensible default settings based on the identifier so
+    // the form initializes correctly even before the first save.
+    const defaultSettings: Record<string, Record<string, unknown>> = {
+      delay: { hours: 24 },
+      "linkedin-send-connection-request": { message: "" },
+      "linkedin-send-message": { message: "" },
+      "linkedin-send-followup-message": { message: "" },
+      "x-send-message": { message: "" },
+      "x-send-followup-message": { message: "" },
+    };
+    const identifier = data?.identifier || "node";
+    const settings = defaultSettings[identifier] || {};
+
     const newNode = {
       id: newNodeId,
       type,
       data: {
         ...(data || {}),
+        settings,
       },
       dragHandle: ".nodrag",
       position: {
@@ -233,6 +249,12 @@ export const WorkflowNodeWrapperInner: FC<WorkflowNodeWrapperInterface> = ({
       ...loadAllNodesUnderId(currentNode!, nodesList),
     ];
     const edgesToDelete = getConnectedEdges(nodesToDelete, getEdges());
+
+    // Clean up refs for all nodes being removed so stale validation
+    // callbacks don't persist in the module-level registry.
+    for (const n of nodesToDelete) {
+      delete refs[n.id];
+    }
 
     setNodes((nodes) => {
       return nodes.filter(

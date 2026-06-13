@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
 } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { classValidatorResolver } from "@hookform/resolvers/class-validator";
@@ -29,10 +30,29 @@ export const HighOrderContext = createContext<{
 
 export const useHighOrderNode = () => useContext(HighOrderContext);
 
+/**
+ * Module-level registry of per-node validation callbacks.
+ * Each entry is keyed by node ID and replaced on every mount so the
+ * closure always captures the latest form state.
+ * Entries are removed on component unmount to prevent stale refs from
+ * accumulating when navigating between workflows.
+ */
 export const refs = {} as Record<
   string,
   () => Promise<false | Record<string, any>>
 >;
+
+/**
+ * Clear all registered refs. Call this when the workflow editor
+ * unmounts to prevent stale references from a previous workflow
+ * leaking into the next one.
+ */
+export function clearAllRefs() {
+  for (const key of Object.keys(refs)) {
+    delete refs[key];
+  }
+}
+
 export const highOrderNode = (params: {
   dto?: any;
   identifier: string;
@@ -43,9 +63,20 @@ export const highOrderNode = (params: {
     const data = useInternalNode(id);
     const { fitView } = useReactFlow();
     const settings = data?.data?.settings || {};
+
+    // Build stable initial values: always include identifier defaults
+    // so forms render correctly even when settings is empty.
+    const initialValuesRef = useRef<Record<string, any> | undefined>(undefined);
+    if (!initialValuesRef.current) {
+      const hasSettings = settings && Object.keys(settings).length > 0;
+      initialValuesRef.current = hasSettings ? { ...settings } : undefined;
+    }
+
     const form = useForm({
       resolver: classValidatorResolver(params.dto || Empty),
-      ...(Object.keys(settings).length > 0 ? { values: { ...settings } } : {}),
+      ...(initialValuesRef.current
+        ? { values: initialValuesRef.current }
+        : {}),
       mode: "all",
       criteriaMode: "all",
       reValidateMode: "onChange",
@@ -66,11 +97,16 @@ export const highOrderNode = (params: {
     }, []);
 
     useEffect(() => {
-      isValid();
-      refs[id] ??= isValidAndFocus;
+      // Always (re-)assign so the closure captures the latest form.
+      // This fixes the stale-closure bug from `??=`.
+      refs[id] = isValidAndFocus;
 
       return () => {
-        delete refs[id];
+        // Only delete if it still points to our callback (avoids
+        // racing with a new mount of the same node id).
+        if (refs[id] === isValidAndFocus) {
+          delete refs[id];
+        }
       };
     }, []);
 

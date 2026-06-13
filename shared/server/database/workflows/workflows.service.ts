@@ -56,7 +56,9 @@ export class WorkflowsService {
 
     return nodes.map((p) => ({
       ...p,
-      data: JSON.parse(p.data || '{}'),
+      // Data is already sanitized by getWorkflowById, but use the helper
+      // for defense-in-depth against any edge cases.
+      data: WorkflowsRepository.sanitizeNodeData(p.data),
     }));
   }
 
@@ -92,10 +94,11 @@ export class WorkflowsService {
 
     const accounts = await Promise.all(
       workflow.children.flatMap(async (node) => {
-        const data = JSON.parse(node.data || '{}');
+        const data = WorkflowsRepository.sanitizeNodeData(node.data);
+        if (!data.account?.id) return [];
         const bot = (await this._botsService.getBot(data.account.id))!;
         const platform = botList.find((p) => p.identifier === bot?.platform)!;
-        return { bot, platform };
+        return [{ bot, platform }];
       }),
     );
 
@@ -196,8 +199,9 @@ export class WorkflowsService {
 
     const accounts = await Promise.all(
       workflow.children.flatMap((node) => {
-        const data = JSON.parse(node.data || '{}');
-        return this._botsService.getBot(data.account.id);
+        const data = WorkflowsRepository.sanitizeNodeData(node.data);
+        if (!data.account?.id) return [];
+        return [this._botsService.getBot(data.account.id)];
       }),
     );
 
@@ -403,6 +407,18 @@ export class WorkflowsService {
       id,
       organizationId,
       active,
+    );
+  }
+
+  async duplicateWorkflow(
+    id: string,
+    organizationId: string,
+    name?: string,
+  ) {
+    return this._workflowsRepository.duplicateWorkflow(
+      id,
+      organizationId,
+      name,
     );
   }
 

@@ -130,4 +130,17 @@ export class WorkflowsController {
       active,
     );
   }
+
+  @Post('/:id/duplicate')
+  async duplicateWorkflow(
+    @Param('id') id: string,
+    @Body('name') name: string | undefined,
+    @GetOrganizationFromRequest() organization: Organization,
+  ) {
+    return this._workflowsService.duplicateWorkflow(
+      id,
+      organization.id,
+      name,
+    );
+  }
 }

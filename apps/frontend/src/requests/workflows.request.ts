@@ -207,6 +207,18 @@ export const useWorkflowsRequest = () => {
     [fetch],
   );
 
+  const duplicateWorkflow = useCallback(
+    async (id: string, name?: string) => {
+      const res = await fetch(`/workflows/${id}/duplicate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name || undefined }),
+      });
+      return res.json() as Promise<Workflows & { nodes: WorkflowNodes[] }>;
+    },
+    [fetch],
+  );
+
   return {
     updateWorkflow,
     createWorkflow,
@@ -216,5 +228,6 @@ export const useWorkflowsRequest = () => {
     uploadLeads,
     getRunningWorkflows,
     cancelJobs,
+    duplicateWorkflow,
   };
 };

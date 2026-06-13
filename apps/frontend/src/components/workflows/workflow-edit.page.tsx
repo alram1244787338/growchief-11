@@ -34,12 +34,63 @@ import { WorkflowApi } from "@growchief/frontend/components/workflows/workflow.a
 import { Input } from "@growchief/frontend/components/ui/input.tsx";
 import { Button } from "@growchief/frontend/components/ui/button.tsx";
 import { PlatformsGroupsAndOptionsWrapper } from "@growchief/frontend/components/workflows/platforms.groups.and.options.tsx";
-import { refs } from "@growchief/frontend/components/workflows/nodes/high.order.node.tsx";
+import { refs, clearAllRefs } from "@growchief/frontend/components/workflows/nodes/high.order.node.tsx";
 import { useToaster } from "@growchief/frontend/utils/use.toaster.tsx";
 import { Select } from "@growchief/frontend/components/ui/select.tsx";
 import { useDecisionModal } from "@growchief/frontend/utils/use.decision.modal.tsx";
 import { useModals } from "@growchief/frontend/utils/store.ts";
 import { GetCodeComponent } from "@growchief/frontend/components/workflows/get.code.component.tsx";
+
+/**
+ * Safely parse a node's JSON data string, applying defaults so the
+ * rendering pipeline never encounters missing identifier / label / settings.
+ */
+function safeParseNodeData(raw: string | null | undefined): Record<string, any> {
+  let parsed: Record<string, any> = {};
+  if (raw) {
+    try {
+      const v = JSON.parse(raw);
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        parsed = v;
+      }
+    } catch {
+      // malformed JSON – fall through to defaults
+    }
+  }
+  return {
+    ...parsed,
+    identifier:
+      typeof parsed.identifier === "string" ? parsed.identifier : "node",
+    label: typeof parsed.label === "string" ? parsed.label : "",
+    settings:
+      parsed.settings && typeof parsed.settings === "object"
+        ? parsed.settings
+        : {},
+    account:
+      parsed.account &&
+      typeof parsed.account === "object" &&
+      typeof parsed.account.id === "string"
+        ? parsed.account
+        : null,
+  };
+}
+
+/**
+ * Safely parse a position JSON string, defaulting to {x: 0, y: 0}.
+ */
+function safeParsePosition(
+  raw: string | null | undefined,
+): { x: number; y: number } {
+  try {
+    const v = raw ? JSON.parse(raw) : null;
+    if (v && typeof v.x === "number" && typeof v.y === "number") {
+      return { x: v.x, y: v.y };
+    }
+  } catch {
+    // fall through
+  }
+  return { x: 0, y: 0 };
+}
 
 export const WorkflowEditPageData: FC = () => {
   const params = useParams();
@@ -93,6 +144,14 @@ export const WorkflowEditPage: FC<{
   const decisionModal = useDecisionModal();
   const modals = useModals();
 
+  // Clean up module-level refs when the editor unmounts so stale
+  // callbacks from this workflow don't leak into the next one.
+  useEffect(() => {
+    return () => {
+      clearAllRefs();
+    };
+  }, []);
+
   const getActive = useCallback(() => {
     if (state === "active") {
       return true;
@@ -127,6 +186,8 @@ export const WorkflowEditPage: FC<{
       );
       return;
     }
+
+    // Collect validated settings from every registered node
     const mapper = {} as Record<string, any>;
     for (const [key, value] of Object.entries(refs)) {
       const getValues = await value();
@@ -144,18 +205,37 @@ export const WorkflowEditPage: FC<{
     const newData = {
       name: pageName,
       active,
-      nodes: nodes.map((p) => ({
-        id: p.id,
-        type: p.type,
-        data: {
+      nodes: nodes.map((p) => {
+        // Build clean data: start from known fields, merge node data,
+        // then override settings with freshly validated values from mapper.
+        const nodeData: Record<string, any> = {
           identifier: p.data.identifier || "node",
           label: p.data.label || "",
-          ...p.data,
-          settings: mapper[p.id],
-        },
-        position: JSON.stringify(p.position),
-        parent: edges.find((f) => f.target === p.id)?.source || null,
-      })),
+        };
+
+        // Preserve account information if present
+        if (p.data.account) {
+          nodeData.account = p.data.account;
+        }
+
+        // Use validated settings from refs if available, otherwise keep
+        // existing settings (e.g. for the root API node which has no form).
+        if (mapper[p.id] !== undefined) {
+          nodeData.settings = mapper[p.id];
+        } else if (p.data.settings) {
+          nodeData.settings = p.data.settings;
+        } else {
+          nodeData.settings = {};
+        }
+
+        return {
+          id: p.id,
+          type: p.type,
+          data: nodeData,
+          position: JSON.stringify(p.position),
+          parent: edges.find((f) => f.target === p.id)?.source || null,
+        };
+      }),
     };
 
     await workflowRequest.updateWorkflow(workflow.id, newData);
@@ -217,8 +297,8 @@ export const WorkflowEditPageInner: FC<{
       selectable: false,
       type: p.type,
       dragHandle: ".nodrag",
-      position: JSON.parse(p.position),
-      data: JSON.parse(p.data || "{}"),
+      position: safeParsePosition(p.position),
+      data: safeParseNodeData(p.data),
     })),
   );
 
