@@ -1,6 +1,6 @@
 import type { FC } from "react";
 import type { Subscription } from "@prisma/client";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import dayjs from "dayjs";
 import { clsx } from "clsx";
@@ -59,6 +59,37 @@ export const BillingComponentInner: FC<{ user: any; mutate: () => void }> = (
       return {};
     },
   );
+
+  // Sync subscription status from backend to catch cases where webhook
+  // updated the backend but the local user store is stale.
+  const syncAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (syncAttemptedRef.current) return;
+    syncAttemptedRef.current = true;
+
+    const syncStatus = async () => {
+      try {
+        const res = await fetch("/billing/subscription/status");
+        const backendStatus = await res.json();
+
+        // If backend says no subscription but frontend shows one, refresh user data
+        if (!backendStatus.hasSubscription && subscription) {
+          props.mutate();
+        }
+        // If backend says subscription is inactive but frontend shows it, refresh
+        if (
+          backendStatus.hasSubscription &&
+          !backendStatus.isActive &&
+          subscription
+        ) {
+          props.mutate();
+        }
+      } catch {
+        // Silently ignore — the local state will still work
+      }
+    };
+    syncStatus();
+  }, []);
 
   const handleSubscribe = async (plan: string, interval: "year" | "month") => {
     const quantity = quantities[plan] || 1;
@@ -481,14 +512,20 @@ const RenderOptions: FC<{
 
       if (confirmed) {
         setIsSubscriptionLoading(true);
-        await fetch("/billing/subscription/cancel", {
-          method: "PUT",
-          body: JSON.stringify({
-            type,
-          }),
-        });
-        mutate();
-        setIsSubscriptionLoading(false);
+        try {
+          await fetch("/billing/subscription/cancel", {
+            method: "PUT",
+            body: JSON.stringify({
+              type,
+            }),
+          });
+          // Refresh both local user data and re-sync from backend
+          mutate();
+        } catch (err) {
+          console.error("Failed to update subscription:", err);
+        } finally {
+          setIsSubscriptionLoading(false);
+        }
       }
     },
     [decisionModal, fetch, mutate],
@@ -496,22 +533,62 @@ const RenderOptions: FC<{
 
   const modifyPaymentMethods = useCallback(async () => {
     setIsPortalLoading(true);
-    const { url } = await (await fetch("/billing/portal")).json();
-    window.location.href = url;
+    try {
+      const { url } = await (await fetch("/billing/portal")).json();
+      if (url) {
+        window.location.href = url;
+      }
+    } finally {
+      setIsPortalLoading(false);
+    }
   }, []);
 
   // @ts-ignore
   const cancelAtDate = subscription.cancel_at as string;
+  // @ts-ignore
+  const subscriptionStatus = (subscription.status || "active") as string;
+
+  const statusLabels: Record<string, { label: string; color: string }> = {
+    active: { label: "Active", color: "bg-green-600/20 text-green-400 border-green-600/30" },
+    trialing: { label: "Trial", color: "bg-blue-600/20 text-blue-400 border-blue-600/30" },
+    past_due: { label: "Payment Past Due", color: "bg-red-600/20 text-red-400 border-red-600/30" },
+    unpaid: { label: "Unpaid", color: "bg-red-600/20 text-red-400 border-red-600/30" },
+    canceled: { label: "Canceled", color: "bg-gray-600/20 text-gray-400 border-gray-600/30" },
+    incomplete: { label: "Incomplete", color: "bg-yellow-600/20 text-yellow-400 border-yellow-600/30" },
+    paused: { label: "Paused", color: "bg-yellow-600/20 text-yellow-400 border-yellow-600/30" },
+  };
+
+  const statusInfo = statusLabels[subscriptionStatus] || statusLabels["active"];
 
   return (
     <div className="mt-[32px]">
-      <div className="mb-[20px]">
+      <div className="mb-[20px] flex items-center gap-[12px]">
         <h3 className="text-xl font-[600] text-primary">
           Subscription Management
         </h3>
+        <span className={`px-[8px] py-[4px] rounded-[4px] text-[12px] font-[600] border ${statusInfo.color}`}>
+          {statusInfo.label}
+        </span>
       </div>
       <div>
         <div className="space-y-[16px]">
+          {subscriptionStatus === "past_due" && (
+            <div className="p-[16px] bg-red-600/20 border border-red-600/30 rounded-[8px]">
+              <p className="text-[14px] text-red-300">
+                Your payment is past due. Please update your payment method to
+                avoid service interruption.
+              </p>
+              <Button
+                variant="outline"
+                className="mt-[8px]"
+                onClick={modifyPaymentMethods}
+                disabled={isPortalLoading}
+              >
+                Update Payment Method
+              </Button>
+            </div>
+          )}
+
           {cancelAtDate && (
             <div className="p-[16px] bg-orange-600/20 border border-orange-600/30 rounded-[8px]">
               <p className="text-[14px]">

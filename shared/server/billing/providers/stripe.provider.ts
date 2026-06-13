@@ -2,6 +2,9 @@ import Stripe from 'stripe';
 import {
   BillingInterface,
   Plans,
+  WebhookResult,
+  WebhookEventType,
+  SubscriptionStatusType,
 } from '@growchief/shared-both/billing/billing.interface';
 import { billingPlans } from '@growchief/shared-both/billing/billing.plans';
 import { capitalize } from 'lodash';
@@ -10,6 +13,30 @@ import { RawBodyRequest } from '@nestjs/common';
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_', {
   apiVersion: '2025-07-30.basil',
 });
+
+/**
+ * Map Stripe subscription status to our internal status enum.
+ */
+function mapStripeStatus(stripeStatus: string): SubscriptionStatusType {
+  switch (stripeStatus) {
+    case 'active':
+      return 'active';
+    case 'trialing':
+      return 'trialing';
+    case 'past_due':
+      return 'past_due';
+    case 'unpaid':
+      return 'unpaid';
+    case 'canceled':
+      return 'canceled';
+    case 'incomplete':
+      return 'incomplete';
+    case 'paused':
+      return 'paused';
+    default:
+      return 'active';
+  }
+}
 
 export class StripeProvider implements BillingInterface {
   identifier = 'stripe';
@@ -122,6 +149,10 @@ export class StripeProvider implements BillingInterface {
     type: 'cancel' | 'enable',
   ): Promise<Date | null> {
     const subscription = await this.getSubscription(customerId);
+    if (!subscription) {
+      return null;
+    }
+
     const { cancel_at } = await stripe.subscriptions.update(subscription, {
       cancel_at_period_end: type === 'cancel',
     });
@@ -169,15 +200,17 @@ export class StripeProvider implements BillingInterface {
     ).url;
   }
 
-  async processWebhook(req: RawBodyRequest<Request>): Promise<{
-    customer: string;
-    plan: Plans;
-    interval: 'year' | 'month';
-    total: number;
-    type: 'create' | 'update' | 'delete';
-    isTrial: boolean;
-  }> {
-    // @ts-ignore
+  /**
+   * Process a Stripe webhook event.
+   *
+   * - Validates the signature (throws on failure — caller must handle).
+   * - Returns null for events we don't care about (caller should ack and skip).
+   * - Returns a structured WebhookResult for subscription lifecycle events.
+   */
+  async processWebhook(
+    req: RawBodyRequest<Request>,
+  ): Promise<WebhookResult | null> {
+    // constructEvent throws if signature is invalid — let it propagate
     const event = stripe.webhooks.constructEvent(
       // @ts-ignore
       req.rawBody,
@@ -186,40 +219,130 @@ export class StripeProvider implements BillingInterface {
       process.env.STRIPE_SIGNING_KEY,
     );
 
-    const prices = await stripe.prices.list({});
+    // Only handle subscription lifecycle events
+    const handledEvents = [
+      'customer.subscription.created',
+      'customer.subscription.updated',
+      'customer.subscription.deleted',
+      'invoice.payment_failed',
+      'customer.subscription.trial_will_end',
+    ];
 
+    if (!handledEvents.includes(event.type)) {
+      return null;
+    }
+
+    // For invoice.payment_failed, we need to look up the subscription
+    if (event.type === 'invoice.payment_failed') {
+      return this._handlePaymentFailed(event);
+    }
+
+    if (event.type === 'customer.subscription.trial_will_end') {
+      return this._handleTrialEnding(event);
+    }
+
+    // Subscription events have the subscription object directly
+    const subscription = event.data.object as Stripe.Subscription;
+    const price = subscription.items.data[0]?.price;
+
+    if (!price) {
+      return null;
+    }
+
+    // Look up the plan from price metadata
+    const planIdentifier = price.metadata?.identifier;
+    const interval = price.metadata?.interval as 'year' | 'month';
+    const plan = this.planList.find((p) => p.identifier === planIdentifier);
+
+    if (!plan) {
+      // Unknown plan — log but don't fail (could be a plan from another system)
+      console.warn(
+        `[Stripe Webhook] Unknown plan identifier: ${planIdentifier}`,
+      );
+      return null;
+    }
+
+    let type: WebhookEventType;
     switch (event.type) {
       case 'customer.subscription.created':
+        type = 'create';
+        break;
       case 'customer.subscription.updated':
+        type = 'update';
+        break;
       case 'customer.subscription.deleted':
-        const price = event.data.object.items.data[0].price.id;
-        const findPrice = prices.data.find((p) => p.id === price);
-        const plan = this.planList.find(
-          (p) => p.identifier === findPrice?.metadata?.identifier!,
-        );
-        const interval = findPrice?.metadata?.interval!;
-        return {
-          customer: event.data.object.customer as string,
-          plan: plan!,
-          isTrial: event.data.object.status === 'trialing',
-          interval: interval as 'year' | 'month',
-          total: event.data.object.items.data[0].quantity || 1,
-          type:
-            event.type === 'customer.subscription.created'
-              ? 'create'
-              : event.type === 'customer.subscription.updated'
-                ? 'update'
-                : 'delete',
-        };
+        type = 'delete';
+        break;
+      default:
+        type = 'unknown';
     }
 
     return {
-      customer: '',
-      plan: this.planList[0],
+      eventId: event.id,
+      customer: subscription.customer as string,
+      plan,
+      isTrial: subscription.status === 'trialing',
+      interval: interval || 'month',
+      total: subscription.items.data[0]?.quantity || 1,
+      type,
+      status: mapStripeStatus(subscription.status),
+      eventCreated: event.created,
+    };
+  }
+
+  private async _handlePaymentFailed(
+    event: Stripe.Event,
+  ): Promise<WebhookResult | null> {
+    const invoice = event.data.object as Stripe.Invoice;
+    if (!invoice.subscription) {
+      return null;
+    }
+
+    // Fetch the subscription to get plan details
+    const subscription = await stripe.subscriptions.retrieve(
+      invoice.subscription as string,
+    );
+    const price = subscription.items.data[0]?.price;
+    if (!price) return null;
+
+    const planIdentifier = price.metadata?.identifier;
+    const interval = price.metadata?.interval as 'year' | 'month';
+    const plan = this.planList.find((p) => p.identifier === planIdentifier);
+
+    return {
+      eventId: event.id,
+      customer: subscription.customer as string,
+      plan: plan || this.planList[0],
+      isTrial: subscription.status === 'trialing',
+      interval: interval || 'month',
+      total: subscription.items.data[0]?.quantity || 1,
+      type: 'payment_failed',
+      status: mapStripeStatus(subscription.status),
+      eventCreated: event.created,
+    };
+  }
+
+  private async _handleTrialEnding(
+    event: Stripe.Event,
+  ): Promise<WebhookResult | null> {
+    const subscription = event.data.object as Stripe.Subscription;
+    const price = subscription.items.data[0]?.price;
+    if (!price) return null;
+
+    const planIdentifier = price.metadata?.identifier;
+    const interval = price.metadata?.interval as 'year' | 'month';
+    const plan = this.planList.find((p) => p.identifier === planIdentifier);
+
+    return {
+      eventId: event.id,
+      customer: subscription.customer as string,
+      plan: plan || this.planList[0],
       isTrial: true,
-      interval: 'month',
-      total: 1,
-      type: 'create',
+      interval: interval || 'month',
+      total: subscription.items.data[0]?.quantity || 1,
+      type: 'trial_ending',
+      status: 'trialing',
+      eventCreated: event.created,
     };
   }
 }

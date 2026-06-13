@@ -16,6 +16,7 @@ export class SubscriptionService {
     interval: 'year' | 'month',
     isTrial?: boolean,
     total?: number,
+    status?: string,
   ) {
     return this._subscriptionRepository.changeSubscription(
       orgId,
@@ -23,6 +24,7 @@ export class SubscriptionService {
       interval,
       isTrial,
       total,
+      status,
     );
   }
 
@@ -40,5 +42,27 @@ export class SubscriptionService {
 
   updateSubscriptionStatus(orgId: string, date: Date | null) {
     return this._subscriptionRepository.updateSubscriptionStatus(orgId, date!);
+  }
+
+  /**
+   * Update subscription status enum (active, past_due, canceled, etc.)
+   */
+  updateSubscriptionState(
+    orgId: string,
+    status: string,
+    cancelAt?: Date | null,
+  ) {
+    return this._subscriptionRepository.updateSubscriptionState(
+      orgId,
+      status,
+      cancelAt,
+    );
+  }
+
+  /**
+   * Get current subscription record for an org.
+   */
+  getSubscription(orgId: string) {
+    return this._subscriptionRepository.getSubscription(orgId);
   }
 }

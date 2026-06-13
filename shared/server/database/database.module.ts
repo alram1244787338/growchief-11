@@ -23,6 +23,8 @@ import { ProxiesService } from '@growchief/shared-backend/database/proxies/proxi
 import { ProxiesRepository } from '@growchief/shared-backend/database/proxies/proxies.repository';
 import { PlugsRepository } from '@growchief/shared-backend/database/plugs/plugs.repository';
 import { PlugsService } from '@growchief/shared-backend/database/plugs/plugs.service';
+import { WebhookEventRepository } from '@growchief/shared-backend/database/webhook-event/webhook-event.repository';
+import { WebhookEventService } from '@growchief/shared-backend/database/webhook-event/webhook-event.service';
 
 @Global()
 @Module({
@@ -51,6 +53,8 @@ import { PlugsService } from '@growchief/shared-backend/database/plugs/plugs.ser
     ProxiesRepository,
     PlugsRepository,
     PlugsService,
+    WebhookEventRepository,
+    WebhookEventService,
   ],
   get exports() {
     return [...this.providers];

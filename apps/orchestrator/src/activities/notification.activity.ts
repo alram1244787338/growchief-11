@@ -12,12 +12,14 @@ export class NotificationActivity {
     title: string;
     message: string;
     sendEmail?: boolean;
+    dedupKey?: string;
   }) {
     return this._notificationManager.sendNotification(
       body.orgId,
       body.title,
       body.message,
       body.sendEmail,
+      body.dedupKey,
     );
   }
 }

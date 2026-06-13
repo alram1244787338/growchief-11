@@ -10,6 +10,33 @@ import { Organization, Subscription, UserOrganization } from '@prisma/client';
 import { PermissionException } from '@growchief/shared-backend/billing/permission.exception';
 import { PermissionList } from '@growchief/shared-backend/billing/permissions.list';
 
+/**
+ * Determine if a subscription should be treated as active for access control.
+ *
+ * A subscription counts as active when:
+ * - It exists AND
+ * - Its status is one of: active, trialing, past_due (grace period) AND
+ * - If cancel_at is set, the current time must be before cancel_at
+ *
+ * Subscriptions with status canceled, unpaid, incomplete, or paused are
+ * treated as inactive even if the record still exists.
+ */
+function isSubscriptionActive(sub: Subscription | null | undefined): boolean {
+  if (!sub) return false;
+
+  const activeStatuses = ['active', 'trialing', 'past_due'];
+  if (!activeStatuses.includes(sub.status)) {
+    return false;
+  }
+
+  // If cancel_at is set and we're past that date, treat as expired
+  if (sub.cancel_at && new Date(sub.cancel_at).getTime() < Date.now()) {
+    return false;
+  }
+
+  return true;
+}
+
 @Injectable()
 export class SubscriptionGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -24,7 +51,7 @@ export class SubscriptionGuard implements CanActivate {
     } = request?.org;
 
     const subscription: Subscription = organization?.subscription;
-    return !!subscription;
+    return isSubscriptionActive(subscription);
   }
 }
 
@@ -61,6 +88,11 @@ export class PermissionsGuard implements CanActivate {
       subscription: Subscription;
       users: UserOrganization[];
     } = request?.org;
+
+    // Check subscription is active before checking permissions
+    if (!isSubscriptionActive(organization?.subscription)) {
+      return false;
+    }
 
     if (permissions?.length) {
       for (const provider of permissions) {

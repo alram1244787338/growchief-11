@@ -155,6 +155,44 @@ export class BillingController {
     return this._billingProvider.changeSubscription(organization, body.type);
   }
 
+  /**
+   * Get the current subscription status for the organization.
+   * Returns the full subscription record including status, cancel_at, etc.
+   * Used by the frontend to keep state in sync with the backend.
+   */
+  @Get('/subscription/status')
+  async getSubscriptionStatus(
+    @GetOrganizationFromRequest() organization: Organization,
+  ) {
+    const sub = await this._subscriptionService.getSubscription(
+      organization.id,
+    );
+
+    if (!sub) {
+      return {
+        hasSubscription: false,
+        status: 'none',
+        isActive: false,
+      };
+    }
+
+    const activeStatuses = ['active', 'trialing', 'past_due'];
+    const isActive =
+      activeStatuses.includes(sub.status) &&
+      (!sub.cancel_at || new Date(sub.cancel_at).getTime() > Date.now());
+
+    return {
+      hasSubscription: true,
+      status: sub.status,
+      isActive,
+      identifier: sub.identifier,
+      interval: sub.interval,
+      total: sub.total,
+      monthlyCredits: sub.monthlyCredits,
+      cancelAt: sub.cancel_at,
+    };
+  }
+
   @Get('/pricing')
   getPricing() {
     const allModules = permissionsList

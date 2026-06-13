@@ -71,19 +71,38 @@ model UserOrganization {
 }
 
 model Subscription {
-  id             String       @id @default(uuid())
-  organizationId String       @unique
-  organization   Organization @relation(fields: [organizationId], references: [id])
+  id             String              @id @default(uuid())
+  organizationId String              @unique
+  organization   Organization        @relation(fields: [organizationId], references: [id])
   identifier     String
-  total          Int          @default(1)
+  total          Int                 @default(1)
   interval       Interval
-  monthlyCredits Int          @default(200)
+  monthlyCredits Int                 @default(200)
   cancel_at      DateTime?
+  status         SubscriptionStatus  @default(active)
+  stripeSubscriptionId String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([organizationId])
+  @@index([status])
+}
+
+model WebhookEvent {
+  id             String   @id @default(uuid())
+  eventId        String   @unique
+  type           String
+  customerId     String?
+  organizationId String?
+  processed      Boolean  @default(false)
+  processedAt    DateTime?
+  createdAt      DateTime @default(now())
+
+  @@index([eventId])
+  @@index([customerId])
+  @@index([organizationId])
+  @@index([processed])
 }
 
 model Invites {
@@ -375,4 +394,14 @@ enum Role {
 enum Status {
   ACTIVE
   PAUSED
+}
+
+enum SubscriptionStatus {
+  active
+  trialing
+  past_due
+  unpaid
+  canceled
+  incomplete
+  paused
 }

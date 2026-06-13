@@ -1,5 +1,35 @@
 import { RawBodyRequest } from '@nestjs/common';
 
+export type WebhookEventType =
+  | 'create'
+  | 'update'
+  | 'delete'
+  | 'payment_failed'
+  | 'trial_ending'
+  | 'unknown';
+
+export type SubscriptionStatusType =
+  | 'active'
+  | 'trialing'
+  | 'past_due'
+  | 'unpaid'
+  | 'canceled'
+  | 'incomplete'
+  | 'paused';
+
+export interface WebhookResult {
+  eventId: string;
+  customer: string;
+  plan: Plans;
+  interval: 'year' | 'month';
+  total: number;
+  type: WebhookEventType;
+  isTrial: boolean;
+  status: SubscriptionStatusType;
+  /** Timestamp of the event from the provider, used for ordering */
+  eventCreated: number;
+}
+
 export interface BillingInterface {
   identifier: string;
   planList: Plans[];
@@ -25,14 +55,7 @@ export interface BillingInterface {
     customerId: string,
     type: 'cancel' | 'enable',
   ): Promise<Date | null>;
-  processWebhook(req: RawBodyRequest<Request>): Promise<{
-    plan: Plans;
-    customer: string;
-    interval: 'year' | 'month';
-    type: 'create' | 'update' | 'delete';
-    isTrial: boolean;
-    total?: number;
-  }>;
+  processWebhook(req: RawBodyRequest<Request>): Promise<WebhookResult | null>;
 }
 
 export interface Plans {
